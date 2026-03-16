@@ -1,0 +1,1662 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0d0d12">
+<link rel="manifest" href="manifest.json">
+<title>LectureScribe</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+:root {
+  --bg: #0d0d12;
+  --bg2: #141419;
+  --bg3: #1c1c24;
+  --bg4: #24242e;
+  --border: #2a2a36;
+  --border2: #363644;
+  --text: #d8d8e4;
+  --text2: #8a8a9e;
+  --text3: #55556a;
+  --accent: #5b7fff;
+  --accent2: #7b9bff;
+  --accent-dim: rgba(91,127,255,0.12);
+  --red: #f05555;
+  --red-dim: rgba(240,85,85,0.15);
+  --green: #3dbb78;
+  --yellow: #e8a830;
+  --note-color: #2266dd;
+  --radius: 8px;
+  --radius-sm: 5px;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+
+body {
+  font-family: 'IBM Plex Sans KR', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  height: 100vh; height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  touch-action: manipulation;
+}
+
+/* ═══ TOOLBAR ═══ */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  height: 44px;
+  flex-shrink: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.toolbar::-webkit-scrollbar { display:none; }
+
+.tb-logo {
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: -0.5px;
+  margin-right: 6px;
+  white-space: nowrap;
+  color: var(--accent2);
+}
+
+.tb-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg3);
+  color: var(--text);
+  font: 500 12px/1 'IBM Plex Sans KR', sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .12s, border-color .12s;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.btn:active { background: var(--bg4); }
+.btn:disabled { opacity:.35; pointer-events:none; }
+
+.btn-accent { background:var(--accent); border-color:var(--accent); color:#fff; }
+.btn-accent:active { background:var(--accent2); }
+
+.btn-rec { background:var(--red); border-color:var(--red); color:#fff; }
+.btn-rec:active { background:#d44; }
+.btn-rec.recording { animation: rec-pulse 1.2s ease infinite; }
+@keyframes rec-pulse {
+  0%,100% { box-shadow: 0 0 0 0 var(--red-dim); }
+  50% { box-shadow: 0 0 0 5px var(--red-dim); }
+}
+
+.btn-lang {
+  font: 700 11px/1 'IBM Plex Mono', monospace;
+  min-width: 36px;
+  justify-content: center;
+  letter-spacing: -.5px;
+}
+.btn-lang.en { background: #1a3a5c; border-color: #2a5a8c; color: #6ab4ff; }
+.btn-lang.ko { background: var(--bg3); border-color: var(--border); color: var(--text2); }
+
+.btn-sm { padding: 5px 7px; font-size: 11px; }
+
+/* ═══ MAIN LAYOUT ═══ */
+.main {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+
+/* ═══ SLIDE AREA ═══ */
+.slide-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.slide-viewport {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  position: relative;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.slide-frame {
+  position: relative;
+  display: inline-block;
+  box-shadow: 0 2px 20px rgba(0,0,0,.5);
+  border-radius: 3px;
+  overflow: visible;
+}
+
+#pdf-canvas { display:block; }
+
+/* ═══ ANNOTATION LAYER ═══ */
+.ann-layer {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  pointer-events: none;
+}
+
+.ann-item {
+  position: absolute;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  padding: 2px 4px;
+  font-size: 8px;
+  line-height: 1.45;
+  font-family: 'IBM Plex Sans KR', sans-serif;
+  font-weight: 400;
+  color: var(--note-color);
+  background: transparent;
+  border-radius: 2px;
+  max-width: 50%;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: outline .1s;
+  outline: 1px solid transparent;
+}
+
+.ann-item:active, .ann-item.dragging {
+  cursor: grabbing;
+  outline: 1px solid var(--accent);
+  background: rgba(91,127,255,0.05);
+}
+
+.ann-item .resize-handle {
+  position: absolute;
+  bottom: -3px; right: -3px;
+  width: 10px; height: 10px;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.ann-item .resize-handle::after {
+  content: '';
+  position: absolute;
+  bottom: 2px; right: 2px;
+  width: 5px; height: 5px;
+  border-right: 1.5px solid var(--accent);
+  border-bottom: 1.5px solid var(--accent);
+  opacity: 0;
+  transition: opacity .15s;
+}
+
+.ann-item:active .resize-handle::after,
+.ann-item.dragging .resize-handle::after { opacity: 1; }
+
+/* ═══ SLIDE NAV ═══ */
+.slide-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 7px;
+  background: var(--bg2);
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.page-num {
+  font: 500 13px/1 'IBM Plex Mono', monospace;
+  color: var(--text2);
+  min-width: 70px;
+  text-align: center;
+}
+
+/* ═══ SIDE PANEL ═══ */
+.side-panel {
+  width: 320px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--bg2);
+  transition: width .2s;
+}
+
+.side-panel.hidden { width:0; overflow:hidden; border:none; }
+
+.sp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.sp-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.sp-tab {
+  flex: 1;
+  padding: 7px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text3);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: color .12s, border-color .12s;
+}
+
+.sp-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+.sp-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sp-body::-webkit-scrollbar { width:3px; }
+.sp-body::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+
+/* ═══ NOTE CARDS (in panel) ═══ */
+.note-card {
+  padding: 8px;
+  margin-bottom: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.note-card .nc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.nc-badge {
+  font: 600 9px/1 'IBM Plex Mono', monospace;
+  color: var(--accent);
+  background: var(--accent-dim);
+  padding: 2px 6px;
+  border-radius: 3px;
+  letter-spacing: .3px;
+}
+
+.nc-actions { display:flex; gap:4px; }
+
+.nc-text { color: var(--text); word-break: keep-all; }
+.nc-raw { color: var(--text3); font-size: 11px; margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border); }
+
+.nc-place-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 6px;
+  padding: 3px 8px;
+  font: 500 10px/1 'IBM Plex Sans KR', sans-serif;
+  color: var(--accent);
+  background: var(--accent-dim);
+  border: 1px solid rgba(91,127,255,0.2);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.nc-place-btn:active { background: rgba(91,127,255,0.25); }
+
+.nc-placed {
+  font-size: 10px;
+  color: var(--green);
+  margin-top: 6px;
+}
+
+/* ═══ LIVE INDICATOR ═══ */
+.live-box {
+  padding: 8px;
+  margin-bottom: 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(240,85,85,0.25);
+  background: var(--red-dim);
+  font-size: 11px;
+}
+
+.live-box .lb-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--red);
+  font-weight: 500;
+  margin-bottom: 3px;
+}
+
+.live-dot {
+  width: 6px; height: 6px;
+  background: var(--red);
+  border-radius: 50%;
+  animation: blink .8s infinite;
+}
+
+@keyframes blink { 0%,100%{opacity:1;} 50%{opacity:.25;} }
+
+.live-text { color: var(--text); word-break: keep-all; }
+
+/* ═══ EMPTY / DROPZONE ═══ */
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  gap: 10px;
+  color: var(--text3);
+  cursor: pointer;
+}
+
+.dropzone-box {
+  border: 2px dashed var(--border);
+  border-radius: 12px;
+  padding: 36px 28px;
+  text-align: center;
+  transition: border-color .15s, background .15s;
+}
+
+.dropzone-box.dragover { border-color: var(--accent); background: var(--accent-dim); }
+.dropzone-box .dz-icon { font-size: 36px; margin-bottom: 8px; opacity: .5; }
+.dropzone-box p { font-size: 13px; }
+
+.empty-msg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: 11px;
+  color: var(--text3);
+  text-align: center;
+  padding: 20px;
+}
+
+/* ═══ STATUS BAR ═══ */
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  font: 400 10px/1 'IBM Plex Mono', monospace;
+  color: var(--text3);
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.st-dot { width:5px; height:5px; border-radius:50%; background:var(--text3); }
+.st-dot.ok { background:var(--green); }
+.st-dot.rec { background:var(--red); animation:blink .8s infinite; }
+.st-dot.busy { background:var(--yellow); }
+
+/* ═══ MODAL ═══ */
+.modal-bg {
+  display:none; position:fixed; inset:0;
+  background:rgba(0,0,0,.65);
+  z-index:100;
+  align-items:center; justify-content:center;
+}
+.modal-bg.open { display:flex; }
+
+.modal {
+  background:var(--bg2);
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  padding:20px;
+  width:400px;
+  max-width:92vw;
+  max-height:85vh;
+  overflow-y:auto;
+}
+
+.modal h2 { font-size:15px; margin-bottom:14px; }
+
+.fg { margin-bottom:12px; }
+.fg label { display:block; font-size:11px; font-weight:500; color:var(--text2); margin-bottom:4px; }
+.fg input, .fg select, .fg textarea {
+  width:100%; padding:7px 10px;
+  border-radius:var(--radius-sm);
+  border:1px solid var(--border);
+  background:var(--bg3); color:var(--text);
+  font:400 12px/1.4 'IBM Plex Sans KR', sans-serif;
+  outline:none;
+}
+.fg input:focus, .fg textarea:focus { border-color:var(--accent); }
+.fg textarea { resize:vertical; min-height:50px; }
+.fg-hint { font-size:10px; color:var(--text3); margin-top:3px; }
+
+/* ═══ TOAST ═══ */
+.toast-wrap { position:fixed; top:50px; right:10px; z-index:200; display:flex; flex-direction:column; gap:6px; }
+.toast-item {
+  padding:8px 14px;
+  background:var(--bg3);
+  border:1px solid var(--border);
+  border-radius:var(--radius-sm);
+  font-size:12px;
+  box-shadow:0 3px 12px rgba(0,0,0,.35);
+  animation: t-in .25s ease;
+  max-width:280px;
+}
+.toast-item.err { border-color:var(--red); }
+.toast-item.ok { border-color:var(--green); }
+@keyframes t-in { from{opacity:0;transform:translateY(-8px)} to{opacity:1;transform:none} }
+
+/* ═══ RESPONSIVE ═══ */
+@media (max-width:760px) {
+  .side-panel { position:absolute; right:0; top:44px; bottom:24px; z-index:50; width:300px; box-shadow:-4px 0 20px rgba(0,0,0,.4); }
+  .side-panel.hidden { width:0; }
+}
+</style>
+</head>
+<body>
+
+<!-- TOOLBAR -->
+<div class="toolbar">
+  <span class="tb-logo">LS</span>
+  <div class="tb-sep"></div>
+  <button class="btn" id="btn-pdf">📄 PDF</button>
+  <button class="btn" id="btn-rec" disabled>🎙 녹음</button>
+  <button class="btn btn-lang ko" id="btn-lang" disabled title="한/영 전환">KO</button>
+  <button class="btn" id="btn-refine" disabled>✨ 정리</button>
+  <div class="tb-sep"></div>
+  <button class="btn" id="btn-export" disabled>💾 내보내기</button>
+  <div style="flex:1"></div>
+  <button class="btn btn-sm" id="btn-panel">📋</button>
+  <button class="btn btn-sm" id="btn-settings">⚙️</button>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+  <div class="slide-area">
+    <div class="slide-viewport" id="viewport">
+      <!-- Empty state -->
+      <div class="dropzone" id="dropzone">
+        <div class="dropzone-box" id="dz-box">
+          <input type="file" id="file-input" accept=".pdf" style="display:none">
+          <div class="dz-icon">📄</div>
+          <p>PDF 슬라이드를 여기에 놓거나 탭하여 열기</p>
+        </div>
+      </div>
+      <!-- Slide display -->
+      <div class="slide-frame" id="slide-frame" style="display:none">
+        <canvas id="pdf-canvas"></canvas>
+        <div class="ann-layer" id="ann-layer"></div>
+      </div>
+    </div>
+    <div class="slide-nav" id="slide-nav" style="display:none">
+      <button class="btn btn-sm" id="btn-prev">◀</button>
+      <span class="page-num" id="page-num">1 / 1</span>
+      <button class="btn btn-sm" id="btn-next">▶</button>
+    </div>
+  </div>
+
+  <!-- SIDE PANEL -->
+  <div class="side-panel hidden" id="side-panel">
+    <div class="sp-header">
+      <span>노트</span>
+      <button class="btn btn-sm" id="btn-clear" title="현재 슬라이드 노트 삭제">🗑</button>
+    </div>
+    <div class="sp-tabs">
+      <div class="sp-tab active" data-tab="current">현재 슬라이드</div>
+      <div class="sp-tab" data-tab="all">전체</div>
+    </div>
+    <div class="sp-body" id="sp-body"></div>
+  </div>
+</div>
+
+<!-- STATUS BAR -->
+<div class="statusbar">
+  <div class="st-dot" id="st-dot"></div>
+  <span id="st-text">PDF를 열어주세요</span>
+  <span style="flex:1"></span>
+  <span id="st-queue"></span>
+</div>
+
+<!-- SETTINGS MODAL -->
+<div class="modal-bg" id="modal-settings">
+  <div class="modal">
+    <h2>⚙️ 설정</h2>
+    <div class="fg">
+      <label>Google Gemini API Key</label>
+      <input type="password" id="s-key" placeholder="AIza...">
+      <div class="fg-hint"><a href="https://aistudio.google.com/apikey" target="_blank" style="color:var(--accent)">Google AI Studio</a>에서 발급</div>
+    </div>
+    <div class="fg">
+      <label>모델</label>
+      <select id="s-model">
+        <option value="gemini-2.5-flash">2.5 Flash (10RPM, 오디오 지원, 권장)</option>
+        <option value="gemini-2.5-flash-lite">2.5 Flash-Lite (15RPM, 텍스트 전용)</option>
+        <option value="gemini-2.5-pro">2.5 Pro (5RPM, 최고 품질)</option>
+      </select>
+    </div>
+    <div class="fg">
+      <label>음성 인식 언어</label>
+      <select id="s-lang">
+        <option value="ko-KR">한국어</option>
+        <option value="en-US">English</option>
+        <option value="ja-JP">日本語</option>
+      </select>
+    </div>
+    <div class="fg">
+      <label>슬라이드 전환 시 자동 AI 정리</label>
+      <select id="s-auto">
+        <option value="true">활성화</option>
+        <option value="false">비활성화</option>
+      </select>
+    </div>
+    <div class="fg">
+      <label>필기 폰트 크기 (px)</label>
+      <input type="number" id="s-fontsize" value="8" min="6" max="14" step="1">
+    </div>
+    <div class="fg">
+      <label>필기 색상</label>
+      <input type="color" id="s-notecolor" value="#2266dd">
+    </div>
+    <div class="fg">
+      <label>커스텀 프롬프트 (선택사항)</label>
+      <textarea id="s-prompt" placeholder="비워두면 기본 프롬프트 사용"></textarea>
+    </div>
+    <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:16px">
+      <button class="btn" id="btn-s-close">닫기</button>
+      <button class="btn btn-accent" id="btn-s-save">저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast-wrap" id="toasts"></div>
+
+<script>
+// ════════════════════════════════════════════════
+//  PDF.js worker
+// ════════════════════════════════════════════════
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+// ════════════════════════════════════════════════
+//  STATE
+// ════════════════════════════════════════════════
+const S = {
+  pdf: null,
+  pdfBytes: null,
+  page: 1,
+  total: 0,
+  recording: false,
+  recognition: null,
+
+  // per-slide: { [pageNum]: { raw:'', audioBlob:null, blocks:[{topic,text}], placed:[{text,xPct,yPct,wPct}] } }
+  slides: {},
+
+  // current live buffer (Web Speech API = preview only)
+  buf: '',
+  interim: '',
+  sttLive: 'ko-KR',
+
+  // Audio recording
+  mediaRecorder: null,
+  audioChunks: [],
+
+  // settings (persisted)
+  key: localStorage.getItem('ls2-key') || '',
+  model: localStorage.getItem('ls2-model') || 'gemini-2.5-flash',
+  lang: localStorage.getItem('ls2-lang') || 'ko-KR',
+  autoRefine: localStorage.getItem('ls2-auto') !== 'false',
+  fontSize: parseInt(localStorage.getItem('ls2-fs') || '8'),
+  noteColor: localStorage.getItem('ls2-nc') || '#2266dd',
+  customPrompt: localStorage.getItem('ls2-prompt') || '',
+
+  tab: 'current',
+  canvasW: 0,
+  canvasH: 0,
+};
+
+function sd(p) {
+  if (!S.slides[p]) S.slides[p] = { raw:'', audioBlob:null, blocks:[], placed:[] };
+  return S.slides[p];
+}
+
+// ════════════════════════════════════════════════
+//  UTILS
+// ════════════════════════════════════════════════
+function toast(m, t='') {
+  const c = document.getElementById('toasts');
+  const d = document.createElement('div');
+  d.className = 'toast-item' + (t === 'err' ? ' err' : t === 'ok' ? ' ok' : '');
+  d.textContent = m;
+  c.appendChild(d);
+  setTimeout(() => d.remove(), 3500);
+}
+
+function status(t, type='') {
+  document.getElementById('st-text').textContent = t;
+  const d = document.getElementById('st-dot');
+  d.className = 'st-dot' + (type ? ' ' + type : '');
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ════════════════════════════════════════════════
+//  PDF
+// ════════════════════════════════════════════════
+async function loadPDF(file) {
+  const ab = await file.arrayBuffer();
+  S.pdfBytes = new Uint8Array(ab);
+  S.pdf = await pdfjsLib.getDocument({ data: S.pdfBytes.slice() }).promise;
+  S.total = S.pdf.numPages;
+  S.page = 1;
+  S.slides = {};
+
+  document.getElementById('dropzone').style.display = 'none';
+  document.getElementById('slide-frame').style.display = 'block';
+  document.getElementById('slide-nav').style.display = 'flex';
+  document.getElementById('btn-rec').disabled = false;
+  document.getElementById('btn-refine').disabled = false;
+  document.getElementById('btn-export').disabled = false;
+
+  await render(S.page);
+  pageInfo();
+  toast(`${S.total}페이지 로드 완료`, 'ok');
+  status('준비', 'ok');
+}
+
+async function render(p) {
+  const page = await S.pdf.getPage(p);
+  const canvas = document.getElementById('pdf-canvas');
+  const ctx = canvas.getContext('2d');
+  const vp = document.getElementById('viewport');
+  const vpW = vp.clientWidth - 20;
+  const vpH = vp.clientHeight - 20;
+  const base = page.getViewport({ scale: 1 });
+  const scale = Math.min(vpW / base.width, vpH / base.height, 2.5);
+  const sv = page.getViewport({ scale });
+
+  canvas.width = sv.width;
+  canvas.height = sv.height;
+  S.canvasW = sv.width;
+  S.canvasH = sv.height;
+
+  await page.render({ canvasContext: ctx, viewport: sv }).promise;
+  renderAnnotations(p);
+}
+
+function pageInfo() {
+  document.getElementById('page-num').textContent = `${S.page} / ${S.total}`;
+}
+
+async function goPage(p) {
+  if (p < 1 || p > S.total || p === S.page) return;
+  const prev = S.page;
+
+  // flush text buffer
+  if (S.buf.trim()) {
+    const d = sd(prev);
+    d.raw += (d.raw ? '\n' : '') + S.buf.trim();
+    S.buf = '';
+    S.interim = '';
+  }
+
+  // flush audio — stop recorder, save blob for previous slide, restart for new slide
+  if (S.recording && S.mediaRecorder && S.mediaRecorder.state === 'recording') {
+    await flushAudio(prev);
+  }
+
+  // auto-refine previous slide
+  const prevD = sd(prev);
+  if (S.autoRefine && S.key && (prevD.audioBlob || prevD.raw) && !prevD.blocks.length) {
+    queueRefine(prev);
+  }
+
+  S.page = p;
+  await render(p);
+  pageInfo();
+  updatePanel();
+
+  // restart audio recorder for new slide
+  if (S.recording) {
+    startAudioRecorder();
+  }
+}
+
+function flushAudio(pageNum) {
+  return new Promise(resolve => {
+    if (!S.mediaRecorder || S.mediaRecorder.state !== 'recording') {
+      resolve();
+      return;
+    }
+    S.mediaRecorder.onstop = () => {
+      if (S.audioChunks.length > 0) {
+        const blob = new Blob(S.audioChunks, { type: S.mediaRecorder.mimeType || 'audio/webm' });
+        const d = sd(pageNum);
+        // Merge with existing audio if any
+        if (d.audioBlob) {
+          // Combine blobs
+          d.audioBlob = new Blob([d.audioBlob, blob], { type: blob.type });
+        } else {
+          d.audioBlob = blob;
+        }
+      }
+      S.audioChunks = [];
+      resolve();
+    };
+    S.mediaRecorder.stop();
+  });
+}
+
+// ════════════════════════════════════════════════
+//  ANNOTATIONS (on-slide)
+// ════════════════════════════════════════════════
+function renderAnnotations(p) {
+  const layer = document.getElementById('ann-layer');
+  layer.innerHTML = '';
+  const d = sd(p);
+
+  d.placed.forEach((a, i) => {
+    const el = document.createElement('div');
+    el.className = 'ann-item';
+    el.textContent = a.text;
+    el.style.left = a.xPct + '%';
+    el.style.top = a.yPct + '%';
+    el.style.fontSize = S.fontSize + 'px';
+    el.style.color = S.noteColor;
+    if (a.wPct) el.style.width = a.wPct + '%';
+    el.dataset.idx = i;
+
+    const handle = document.createElement('div');
+    handle.className = 'resize-handle';
+    el.appendChild(handle);
+
+    setupDrag(el, layer, i, p);
+    setupResize(handle, el, layer, i, p);
+    layer.appendChild(el);
+  });
+}
+
+function setupDrag(el, container, idx, pageNum) {
+  let startX, startY, origLeft, origTop, active = false;
+
+  function down(e) {
+    if (e.target.classList.contains('resize-handle')) return;
+    e.preventDefault();
+    active = true;
+    el.classList.add('dragging');
+    const pt = e.touches ? e.touches[0] : e;
+    const rect = container.getBoundingClientRect();
+    origLeft = parseFloat(el.style.left);
+    origTop = parseFloat(el.style.top);
+    startX = pt.clientX;
+    startY = pt.clientY;
+  }
+
+  function move(e) {
+    if (!active) return;
+    e.preventDefault();
+    const pt = e.touches ? e.touches[0] : e;
+    const rect = container.getBoundingClientRect();
+    const dx = (pt.clientX - startX) / rect.width * 100;
+    const dy = (pt.clientY - startY) / rect.height * 100;
+    const nx = Math.max(0, Math.min(origLeft + dx, 95));
+    const ny = Math.max(0, Math.min(origTop + dy, 95));
+    el.style.left = nx + '%';
+    el.style.top = ny + '%';
+  }
+
+  function up() {
+    if (!active) return;
+    active = false;
+    el.classList.remove('dragging');
+    // save position
+    const d = sd(pageNum);
+    if (d.placed[idx]) {
+      d.placed[idx].xPct = parseFloat(el.style.left);
+      d.placed[idx].yPct = parseFloat(el.style.top);
+    }
+  }
+
+  el.addEventListener('mousedown', down);
+  el.addEventListener('touchstart', down, { passive: false });
+  document.addEventListener('mousemove', move);
+  document.addEventListener('touchmove', move, { passive: false });
+  document.addEventListener('mouseup', up);
+  document.addEventListener('touchend', up);
+}
+
+function setupResize(handle, el, container, idx, pageNum) {
+  let startX, startW, active = false;
+
+  function down(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    active = true;
+    const pt = e.touches ? e.touches[0] : e;
+    startX = pt.clientX;
+    startW = el.offsetWidth;
+  }
+
+  function move(e) {
+    if (!active) return;
+    e.preventDefault();
+    const pt = e.touches ? e.touches[0] : e;
+    const rect = container.getBoundingClientRect();
+    const dx = pt.clientX - startX;
+    const newW = Math.max(40, startW + dx);
+    el.style.width = (newW / rect.width * 100) + '%';
+  }
+
+  function up() {
+    if (!active) return;
+    active = false;
+    const rect = container.getBoundingClientRect();
+    const d = sd(pageNum);
+    if (d.placed[idx]) {
+      d.placed[idx].wPct = parseFloat(el.style.width);
+    }
+  }
+
+  handle.addEventListener('mousedown', down);
+  handle.addEventListener('touchstart', down, { passive: false });
+  document.addEventListener('mousemove', move);
+  document.addEventListener('touchmove', move, { passive: false });
+  document.addEventListener('mouseup', up);
+  document.addEventListener('touchend', up);
+}
+
+function removeAnnotation(pageNum, idx) {
+  const d = sd(pageNum);
+  d.placed.splice(idx, 1);
+  renderAnnotations(pageNum);
+  updatePanel();
+}
+
+// ════════════════════════════════════════════════
+//  AUDIO RECORDING (MediaRecorder) + STT PREVIEW (Web Speech API)
+// ════════════════════════════════════════════════
+let audioStream = null;
+let audioMimeType = '';
+
+// Acquire microphone ONCE — reused until stopRec
+async function acquireMicrophone() {
+  if (audioStream && audioStream.active) return true;
+  try {
+    audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    // Determine best mime type once
+    audioMimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : 'audio/mp4';
+    return true;
+  } catch(e) {
+    toast('마이크 접근 실패: ' + e.message, 'err');
+    return false;
+  }
+}
+
+// Create new MediaRecorder on the existing stream (no permission prompt)
+function startAudioRecorder() {
+  if (!audioStream || !audioStream.active) {
+    toast('마이크 스트림 없음', 'err');
+    return;
+  }
+  S.audioChunks = [];
+  S.mediaRecorder = new MediaRecorder(audioStream, { mimeType: audioMimeType });
+  S.mediaRecorder.ondataavailable = (e) => {
+    if (e.data.size > 0) S.audioChunks.push(e.data);
+  };
+  S.mediaRecorder.start(1000);
+}
+
+// Release microphone
+function releaseMicrophone() {
+  if (audioStream) {
+    audioStream.getTracks().forEach(t => t.stop());
+    audioStream = null;
+  }
+}
+
+function initSTT(lang) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return null; // STT preview is optional
+
+  const r = new SR();
+  r.lang = lang;
+  r.continuous = true;
+  r.interimResults = true;
+
+  r.onresult = (e) => {
+    let fin = '', int = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (e.results[i].isFinal) fin += e.results[i][0].transcript;
+      else int += e.results[i][0].transcript;
+    }
+    if (fin) {
+      S.buf += (S.buf ? ' ' : '') + fin.trim();
+      S.interim = '';
+    } else {
+      S.interim = int;
+    }
+    updatePanel();
+  };
+
+  r.onerror = (e) => {
+    if (e.error === 'no-speech' || e.error === 'aborted') return;
+    // STT preview errors are non-critical
+    console.log('STT preview error:', e.error);
+  };
+
+  r.onend = () => { if (S.recording) try { r.start(); } catch(e) {} };
+  return r;
+}
+
+async function startRec() {
+  // Acquire microphone ONCE — no more permission prompts until stopRec
+  const ok = await acquireMicrophone();
+  if (!ok) return;
+
+  // Start audio recorder (creates MediaRecorder on existing stream)
+  startAudioRecorder();
+
+  // Start STT preview (secondary — just for live text display)
+  S.sttLive = S.lang;
+  S.recognition = initSTT(S.sttLive);
+  if (S.recognition) {
+    try { S.recognition.start(); } catch(e) {}
+  }
+
+  S.recording = true;
+  const b = document.getElementById('btn-rec');
+  b.className = 'btn btn-rec recording';
+  b.textContent = '⏹ 중지';
+  updateLangBtn();
+  document.getElementById('btn-lang').disabled = false;
+  status('녹음 중 (오디오 캡처)', 'rec');
+  document.getElementById('side-panel').classList.remove('hidden');
+}
+
+async function stopRec() {
+  S.recording = false;
+
+  // Stop STT preview
+  if (S.recognition) S.recognition.stop();
+
+  // Flush text buffer
+  if (S.buf.trim()) {
+    const d = sd(S.page);
+    d.raw += (d.raw ? '\n' : '') + S.buf.trim();
+    S.buf = '';
+    S.interim = '';
+  }
+
+  // Stop audio recorder and save blob for current slide
+  await flushAudio(S.page);
+
+  // Release microphone stream — no more background recording
+  releaseMicrophone();
+
+  const b = document.getElementById('btn-rec');
+  b.className = 'btn';
+  b.textContent = '🎙 녹음';
+  document.getElementById('btn-lang').disabled = true;
+
+  const d = sd(S.page);
+  const hasAudio = d.audioBlob && d.audioBlob.size > 0;
+  status(`중지됨${hasAudio ? ' (오디오 저장됨)' : ''}`, 'ok');
+  updatePanel();
+}
+
+function toggleLang() {
+  if (!S.recording) return;
+  S.sttLive = (S.sttLive === 'ko-KR') ? 'en-US' : 'ko-KR';
+  if (S.recognition) {
+    S.recognition.stop();
+  }
+  setTimeout(() => {
+    S.recognition = initSTT(S.sttLive);
+    if (S.recognition) {
+      try { S.recognition.start(); } catch(e) {}
+    }
+    updateLangBtn();
+    toast(S.sttLive === 'ko-KR' ? '한국어 미리보기' : 'English preview', 'ok');
+  }, 150);
+}
+
+function updateLangBtn() {
+  const btn = document.getElementById('btn-lang');
+  if (S.sttLive === 'en-US') {
+    btn.textContent = 'EN';
+    btn.className = 'btn btn-lang en';
+  } else {
+    btn.textContent = 'KO';
+    btn.className = 'btn btn-lang ko';
+  }
+}
+
+// ════════════════════════════════════════════════
+//  GEMINI API (queue + retry)
+// ════════════════════════════════════════════════
+const Q = {
+  q: [], running: false, lastCall: 0, MIN_GAP: 4200, MAX_RETRY: 3, pending: new Set(),
+
+  add(p) {
+    if (this.pending.has(p)) return;
+    this.pending.add(p);
+    this.q.push(p);
+    document.getElementById('st-queue').textContent = `대기:${this.q.length}`;
+    this.run();
+  },
+
+  async run() {
+    if (this.running || !this.q.length) return;
+    this.running = true;
+    while (this.q.length) {
+      const p = this.q.shift();
+      const gap = Date.now() - this.lastCall;
+      if (gap < this.MIN_GAP) {
+        status(`대기 ${Math.ceil((this.MIN_GAP - gap)/1000)}초...`, 'busy');
+        await sleep(this.MIN_GAP - gap);
+      }
+      await doRefine(p);
+      this.pending.delete(p);
+      this.lastCall = Date.now();
+      document.getElementById('st-queue').textContent = this.q.length ? `대기:${this.q.length}` : '';
+    }
+    this.running = false;
+  }
+};
+
+async function gemini(parts) {
+  if (!S.key) { toast('Gemini API 키를 설정하세요', 'err'); return null; }
+  // Audio requires flash or pro (not flash-lite)
+  let model = S.model;
+  if (parts.some(p => p.inline_data) && model === 'gemini-2.5-flash-lite') {
+    model = 'gemini-2.5-flash'; // auto-upgrade for audio
+  }
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${S.key}`;
+
+  for (let i = 1; i <= Q.MAX_RETRY; i++) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: { temperature: 0.3, maxOutputTokens: 8192 }
+        })
+      });
+
+      if (res.status === 429 || res.status === 503) {
+        const wait = Math.min(4000 * Math.pow(2, i - 1), 30000) + Math.random() * 1000;
+        status(`API 한도, ${Math.ceil(wait/1000)}초 후 재시도 (${i}/${Q.MAX_RETRY})`, 'busy');
+        await sleep(wait);
+        continue;
+      }
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        throw new Error(e.error?.message || `HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    } catch(e) {
+      if (i === Q.MAX_RETRY) { toast(`API 실패: ${e.message}`, 'err'); return null; }
+      await sleep(3000 * i);
+    }
+  }
+  return null;
+}
+
+async function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const base64 = reader.result.split(',')[1];
+      resolve(base64);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+function queueRefine(p) {
+  const d = sd(p);
+  if (!d.raw.trim() && !d.audioBlob) return;
+  Q.add(p);
+}
+
+const DEFAULT_PROMPT = `당신은 의학 강의 오디오를 듣고 필기하는 전문 AI입니다.
+
+[핵심 원칙]
+1. 이 오디오는 의학 강의 녹음입니다. 교수가 말한 내용을 빠짐없이 받아 적으세요.
+2. "요약"이 아닙니다. 교수가 말한 모든 내용을 충실히 기록하세요.
+3. 필요한 곳에 이해를 돕는 보충 설명을 자연스럽게 추가하세요.
+4. 나중에 이 필기만 읽고도 강의 내용을 완전히 이해할 수 있어야 합니다.
+
+[언어 처리]
+- 교수가 한국어와 영어를 혼용합니다. 이를 자연스럽게 처리하세요.
+- 모든 의학/과학 전문 용어는 영어 원어로 표기 (예: epinephrine, mitochondria, hypothalamus)
+- 일반 한국어 표현은 한국어 그대로 유지
+
+[소주제 분리 — 필수]
+내용이 바뀌는 지점에서 구분자 ===를 사용하여 블록을 나누세요.
+각 블록 첫 줄에 소주제명(10자 이내)을 적고, 그 아래에 내용을 적습니다.
+
+[문체 규칙 — 엄격 준수]
+1. 모든 문장은 반드시 명사 또는 명사형 어미(~임, ~함, ~됨, ~것, ~현상, ~기전 등)로 종결
+2. "~합니다", "~입니다", "~한다", "~된다" 등의 서술형 어미 절대 금지
+3. 화살표(→)로 인과관계 표시 가능
+4. 예시:
+   ✅ "sympathetic nerve 활성화 → heart rate 증가 및 vasoconstriction 발생"
+   ✅ "insulin이 glucose transporter(GLUT4)를 cell membrane으로 이동시킴"
+   ❌ "교감신경이 활성화되면 심박수가 증가합니다"
+
+[형식 규칙]
+- 마크다운 기호(*, #, -, 등) 사용 금지. 일반 텍스트만 사용
+- 줄바꿈으로 항목 구분
+- 교수가 강조한 부분은 더 상세하게 기록
+- 보충 설명은 자연스럽게 본문에 삽입 (태그 없이)
+
+[출력 형식 예시]
+Glucose metabolism
+glucose가 cell로 들어가면 glycolysis 과정을 거쳐 pyruvate로 전환됨
+이 과정은 cytoplasm에서 일어나며 O2 불필요한 anaerobic process임
+glycolysis의 net 산물: 2 pyruvate, 2 ATP, 2 NADH
+aerobic condition에서 pyruvate는 mitochondrial matrix로 이동 → acetyl-CoA로 전환 후 TCA cycle 진입
+===
+Electron Transport Chain
+NADH → Complex I에서 electron 전달 시작
+Complex I, III, IV에서 H+를 intermembrane space로 pumping
+최종적으로 O2가 terminal electron acceptor로 작용하여 H2O 생성됨
+이 과정에서 형성된 proton gradient를 이용해 ATP synthase(Complex V)가 ATP 합성
+NADH 1개당 약 2.5 ATP, FADH2 1개당 약 1.5 ATP 생산됨`;
+
+const TEXT_ONLY_PROMPT = `당신은 의학 강의 음성 인식 텍스트를 교정하고 정리하는 전문 AI입니다.
+
+[핵심 원칙]
+아래 텍스트는 음성 인식기가 의학 강의를 변환한 것입니다. 오류가 많습니다.
+1. 내용을 빠짐없이 복원하고 교정하세요. "요약"이 아닙니다.
+2. 의학 용어의 음성 인식 오류를 적극 교정하세요.
+3. 한국어 음차를 영어 원어로 복원하세요 ("에피네프린" → epinephrine 등)
+4. 필요한 곳에 이해를 돕는 보충 설명을 추가하세요.
+
+[소주제 분리] 내용이 바뀌는 지점에서 ===로 나누세요. 각 블록 첫 줄에 소주제명.
+[문체] 모든 문장을 명사/명사형 어미로 종결. 서술형 어미 절대 금지.
+[형식] 마크다운 금지, 줄바꿈으로 구분, 의학 용어 영어 원어 표기.`;
+
+async function doRefine(p) {
+  const d = sd(p);
+  const hasAudio = d.audioBlob && d.audioBlob.size > 1000; // at least 1KB
+  const hasText = d.raw.trim().length > 0;
+
+  if (!hasAudio && !hasText) return;
+
+  status(`슬라이드 ${p} ${hasAudio ? '오디오 분석' : '텍스트 정리'} 중...`, 'busy');
+
+  let parts = [];
+
+  if (hasAudio) {
+    // Audio-first approach: send audio directly to Gemini
+    try {
+      const base64 = await blobToBase64(d.audioBlob);
+      const mimeType = d.audioBlob.type || 'audio/webm';
+
+      let promptText = S.customPrompt || DEFAULT_PROMPT;
+      // Also include text preview as supplementary context if available
+      if (hasText) {
+        promptText += `\n\n[참고: 음성 인식 미리보기 텍스트 (오류 있을 수 있음)]\n${d.raw}`;
+      }
+
+      parts = [
+        { text: promptText },
+        { inline_data: { mime_type: mimeType, data: base64 } }
+      ];
+    } catch(e) {
+      toast('오디오 인코딩 오류, 텍스트로 대체', 'err');
+      // Fallback to text-only
+      parts = [{ text: `${TEXT_ONLY_PROMPT}\n\n[음성 인식 원본]\n${d.raw}\n\n[정리된 필기]` }];
+    }
+  } else {
+    // Text-only fallback
+    parts = [{ text: `${S.customPrompt || TEXT_ONLY_PROMPT}\n\n[음성 인식 원본]\n${d.raw}\n\n[정리된 필기]` }];
+  }
+
+  const result = await gemini(parts);
+  if (result) {
+    const rawBlocks = result.split(/\n?===\n?/).map(b => b.trim()).filter(Boolean);
+    d.blocks = rawBlocks.map(block => {
+      const lines = block.split('\n');
+      const topic = lines[0] || '';
+      const text = lines.slice(1).join('\n').trim() || topic;
+      return { topic: topic.length <= 15 ? topic : topic.substring(0, 15), text: text || topic };
+    });
+    if (d.blocks.length === 0) {
+      d.blocks = [{ topic: '필기', text: result.trim() }];
+    }
+
+    status(`슬라이드 ${p} 완료 (${d.blocks.length}블록, ${hasAudio ? '오디오' : '텍스트'})`, 'ok');
+    toast(`슬라이드 ${p}: ${d.blocks.length}개 블록`, 'ok');
+  } else {
+    status(`슬라이드 ${p} 실패`, '');
+  }
+  updatePanel();
+}
+
+// ════════════════════════════════════════════════
+//  SIDE PANEL
+// ════════════════════════════════════════════════
+function updatePanel() {
+  const body = document.getElementById('sp-body');
+  if (S.tab === 'current') renderCurrent(body);
+  else renderAll(body);
+}
+
+function renderCurrent(body) {
+  let h = '';
+  const d = sd(S.page);
+
+  // Live indicator
+  if (S.recording) {
+    const txt = S.buf + (S.interim ? ' ' + S.interim : '');
+    h += `<div class="live-box">
+      <div class="lb-head"><div class="live-dot"></div> 🎤 오디오 녹음 중 <span style="font-size:9px;margin-left:auto;color:var(--text3)">미리보기:${S.sttLive === 'ko-KR' ? 'KO' : 'EN'}</span></div>
+      <div class="live-text" style="font-size:10px;color:var(--text2)">${esc(txt) || '(텍스트 미리보기 — 실제 필기는 오디오 기반으로 생성됨)'}</div>
+    </div>`;
+  }
+
+  // Audio status
+  if (!S.recording && d.audioBlob && d.audioBlob.size > 1000 && !d.blocks.length) {
+    const sizeMB = (d.audioBlob.size / 1024 / 1024).toFixed(1);
+    h += `<div class="note-card" style="background:var(--accent-dim);border-color:rgba(91,127,255,0.2);">
+      <div style="font-size:11px;color:var(--accent)">🎵 오디오 ${sizeMB}MB 대기 중</div>
+      <div style="font-size:10px;color:var(--text2);margin-top:3px;">✨ 정리 버튼을 누르면 Gemini가 직접 오디오를 분석합니다.</div>
+    </div>`;
+  }
+
+  // Blocks (refined)
+  if (d.blocks.length > 0) {
+    h += `<div style="font-size:10px;color:var(--text3);margin:4px 0;font-weight:500;display:flex;justify-content:space-between;align-items:center;">
+      정리됨 (${d.blocks.length}블록)
+      <button class="btn btn-sm" onclick="reRefine(${S.page})" title="다시 정리">🔄</button>
+    </div>`;
+
+    d.blocks.forEach((blk, i) => {
+      const isPlaced = d.placed.some(a => a.blockIdx === i);
+      h += `<div class="note-card">
+        <div class="nc-head">
+          <span class="nc-badge">${esc(blk.topic)}</span>
+          <div class="nc-actions">
+            ${isPlaced
+              ? '<span style="font-size:9px;color:var(--green)">📌</span>'
+              : `<button class="btn btn-sm" onclick="placeBlock(${S.page},${i})" title="슬라이드에 배치">📌</button>`
+            }
+          </div>
+        </div>
+        <div class="nc-text" style="font-size:11px;white-space:pre-wrap;">${esc(blk.text)}</div>
+      </div>`;
+    });
+
+    // Raw text (collapsible)
+    if (d.raw) {
+      h += `<div class="note-card" style="opacity:.6">
+        <div class="nc-head"><span style="font-size:9px;color:var(--text3)">음성 원본</span></div>
+        <div style="color:var(--text3);font-size:10px;max-height:50px;overflow:hidden;">${esc(d.raw)}</div>
+      </div>`;
+    }
+  } else if (d.raw) {
+    h += `<div class="note-card">
+      <div class="nc-head"><span class="nc-badge">S${S.page} 원본</span></div>
+      <div class="nc-text">${esc(d.raw)}</div>
+    </div>`;
+  }
+
+  // Placed annotations list
+  if (d.placed.length > 0) {
+    h += `<div style="font-size:10px;color:var(--text3);margin:8px 0 4px;font-weight:500">슬라이드 배치 (${d.placed.length})</div>`;
+    d.placed.forEach((a, i) => {
+      h += `<div class="note-card" style="font-size:11px;">
+        <div class="nc-head">
+          <span style="font-size:10px;color:var(--text2)">${esc(a.topic || '노트')} ${i+1}</span>
+          <button class="btn btn-sm" onclick="removeAnnotation(${S.page},${i})" title="제거">✕</button>
+        </div>
+        <div style="color:var(--text2);font-size:10px;overflow:hidden;max-height:40px;">${esc(a.text)}</div>
+      </div>`;
+    });
+  }
+
+  if (!h) h = '<div class="empty-msg">녹음을 시작하면 여기에 기록이 표시됩니다.</div>';
+  body.innerHTML = h;
+}
+
+function renderAll(body) {
+  let h = '';
+  for (let p = 1; p <= S.total; p++) {
+    const d = S.slides[p];
+    if (!d || (!d.raw && !d.blocks.length && !d.placed.length)) continue;
+    const hasPlaced = d.placed.length > 0;
+    const blockCount = d.blocks.length;
+    const preview = d.blocks.length > 0
+      ? d.blocks.map(b => b.topic).join(', ')
+      : (d.raw || '').substring(0, 60);
+    h += `<div class="note-card" style="cursor:pointer" onclick="goPage(${p})">
+      <div class="nc-head">
+        <span class="nc-badge">S${p}</span>
+        <span style="font-size:9px;color:var(--text3)">
+          ${blockCount ? blockCount + '블록' : '원본'}
+          ${hasPlaced ? ' 📌' : ''}
+        </span>
+      </div>
+      <div class="nc-text" style="max-height:50px;overflow:hidden;font-size:11px;">
+        ${esc(preview)}
+      </div>
+    </div>`;
+  }
+  if (!h) h = '<div class="empty-msg">기록된 슬라이드가 없습니다.</div>';
+  body.innerHTML = h;
+}
+
+function esc(t) {
+  const d = document.createElement('div');
+  d.textContent = t;
+  return d.innerHTML;
+}
+
+function reRefine(p) {
+  const d = sd(p);
+  d.blocks = [];
+  queueRefine(p);
+}
+
+function placeBlock(pageNum, blockIdx) {
+  const d = sd(pageNum);
+  const blk = d.blocks[blockIdx];
+  if (!blk) return;
+  const fullText = blk.topic + '\n' + blk.text;
+
+  // Smart stacking: alternate left/right columns, wrap vertically
+  const n = d.placed.length;
+  const col = n % 2;          // 0=left, 1=right
+  const row = Math.floor(n / 2);
+  const xPct = col === 0 ? 2 : 50;
+  const yPct = Math.min(5 + row * 22, 80); // cap at 80%
+  const wPct = 46;
+
+  d.placed.push({ text: fullText, topic: blk.topic, blockIdx, xPct, yPct, wPct });
+  renderAnnotations(pageNum);
+  updatePanel();
+}
+
+// ════════════════════════════════════════════════
+//  PDF EXPORT
+// ════════════════════════════════════════════════
+async function exportPDF() {
+  if (!S.pdfBytes) return;
+  status('내보내기 중...', 'busy');
+
+  try {
+    const { PDFDocument } = PDFLib;
+    const doc = await PDFDocument.load(S.pdfBytes);
+    const pages = doc.getPages();
+
+    for (let i = 0; i < pages.length; i++) {
+      const p = i + 1;
+      const d = S.slides[p];
+      if (!d || !d.placed.length) continue;
+
+      const pg = pages[i];
+      const { width: pw, height: ph } = pg.getSize();
+
+      for (const ann of d.placed) {
+        // Render Korean text via canvas → image
+        const annW = pw * (ann.wPct || 42) / 100;
+        const sc = 3;
+        const tmpC = document.createElement('canvas');
+        tmpC.width = annW * sc;
+        tmpC.height = 400 * sc; // tall buffer
+
+        const ctx = tmpC.getContext('2d');
+        ctx.clearRect(0, 0, tmpC.width, tmpC.height);
+
+        // Text
+        const fs = S.fontSize * sc;
+        ctx.font = `400 ${fs}px "IBM Plex Sans KR", sans-serif`;
+        ctx.fillStyle = S.noteColor;
+
+        const lines = wrapText(ctx, ann.text, tmpC.width - 4 * sc, fs);
+        const totalH = lines.length * fs * 1.45 + 4 * sc;
+
+        // Resize canvas to actual height
+        tmpC.height = Math.ceil(totalH);
+        ctx.clearRect(0, 0, tmpC.width, tmpC.height);
+        ctx.font = `400 ${fs}px "IBM Plex Sans KR", sans-serif`;
+        ctx.fillStyle = S.noteColor;
+
+        let y = fs;
+        for (const line of lines) {
+          ctx.fillText(line, 2 * sc, y);
+          y += fs * 1.45;
+        }
+
+        const png = tmpC.toDataURL('image/png');
+        const pngBytes = Uint8Array.from(atob(png.split(',')[1]), c => c.charCodeAt(0));
+        const img = await doc.embedPng(pngBytes);
+
+        const x = pw * ann.xPct / 100;
+        const annRealH = totalH / sc;
+        const yPdf = ph - (ph * ann.yPct / 100) - annRealH;
+
+        pg.drawImage(img, {
+          x,
+          y: yPdf,
+          width: annW,
+          height: annRealH,
+          opacity: 1.0,
+        });
+      }
+    }
+
+    const out = await doc.save();
+    const blob = new Blob([out], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'lecture-notes.pdf';
+    a.click();
+    URL.revokeObjectURL(url);
+    toast('내보내기 완료', 'ok');
+    status('완료', 'ok');
+  } catch(e) {
+    toast('내보내기 오류: ' + e.message, 'err');
+    status('오류', '');
+  }
+}
+
+function wrapText(ctx, text, maxW, fs) {
+  const result = [];
+  const paragraphs = text.split('\n');
+  for (const para of paragraphs) {
+    let line = '';
+    for (const ch of para) {
+      const test = line + ch;
+      if (ctx.measureText(test).width > maxW && line) {
+        result.push(line);
+        line = ch;
+      } else {
+        line = test;
+      }
+    }
+    if (line) result.push(line);
+  }
+  return result;
+}
+
+// ════════════════════════════════════════════════
+//  EVENT HANDLERS
+// ════════════════════════════════════════════════
+
+// PDF open
+const dzBox = document.getElementById('dz-box');
+const fileIn = document.getElementById('file-input');
+dzBox.addEventListener('click', () => fileIn.click());
+dzBox.addEventListener('dragover', e => { e.preventDefault(); dzBox.classList.add('dragover'); });
+dzBox.addEventListener('dragleave', () => dzBox.classList.remove('dragover'));
+dzBox.addEventListener('drop', e => { e.preventDefault(); dzBox.classList.remove('dragover'); if (e.dataTransfer.files[0]) loadPDF(e.dataTransfer.files[0]); });
+fileIn.addEventListener('change', e => { if (e.target.files[0]) loadPDF(e.target.files[0]); });
+document.getElementById('btn-pdf').addEventListener('click', () => {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.pdf';
+  inp.onchange = e => { if (e.target.files[0]) loadPDF(e.target.files[0]); };
+  inp.click();
+});
+
+// Nav
+document.getElementById('btn-prev').addEventListener('click', () => goPage(S.page - 1));
+document.getElementById('btn-next').addEventListener('click', () => goPage(S.page + 1));
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); goPage(S.page - 1); }
+  if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); goPage(S.page + 1); }
+});
+
+// Record
+document.getElementById('btn-rec').addEventListener('click', () => {
+  S.recording ? stopRec() : startRec();
+});
+
+// Language toggle
+document.getElementById('btn-lang').addEventListener('click', toggleLang);
+
+// Refine
+document.getElementById('btn-refine').addEventListener('click', async () => {
+  // Flush text buffer
+  if (S.buf.trim()) {
+    const d = sd(S.page);
+    d.raw += (d.raw ? '\n' : '') + S.buf.trim();
+    S.buf = '';
+    S.interim = '';
+  }
+  // Flush audio if recording — stop, save, restart
+  if (S.recording && S.mediaRecorder && S.mediaRecorder.state === 'recording') {
+    await flushAudio(S.page);
+    startAudioRecorder(); // restart for continued recording
+  }
+  queueRefine(S.page);
+});
+
+// Export
+document.getElementById('btn-export').addEventListener('click', exportPDF);
+
+// Clear
+document.getElementById('btn-clear').addEventListener('click', () => {
+  const d = sd(S.page);
+  d.raw = ''; d.blocks = []; d.placed = []; d.audioBlob = null;
+  S.buf = ''; S.interim = '';
+  renderAnnotations(S.page);
+  updatePanel();
+  toast('삭제됨');
+});
+
+// Panel toggle
+document.getElementById('btn-panel').addEventListener('click', () => {
+  document.getElementById('side-panel').classList.toggle('hidden');
+});
+
+// Tabs
+document.querySelectorAll('.sp-tab').forEach(t => {
+  t.addEventListener('click', () => {
+    document.querySelectorAll('.sp-tab').forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    S.tab = t.dataset.tab;
+    updatePanel();
+  });
+});
+
+// Settings
+document.getElementById('btn-settings').addEventListener('click', () => {
+  document.getElementById('s-key').value = S.key;
+  document.getElementById('s-model').value = S.model;
+  document.getElementById('s-lang').value = S.lang;
+  document.getElementById('s-auto').value = S.autoRefine ? 'true' : 'false';
+  document.getElementById('s-fontsize').value = S.fontSize;
+  document.getElementById('s-notecolor').value = S.noteColor;
+  document.getElementById('s-prompt').value = S.customPrompt;
+  document.getElementById('modal-settings').classList.add('open');
+});
+
+document.getElementById('btn-s-close').addEventListener('click', () => {
+  document.getElementById('modal-settings').classList.remove('open');
+});
+
+document.getElementById('btn-s-save').addEventListener('click', () => {
+  S.key = document.getElementById('s-key').value.trim();
+  S.model = document.getElementById('s-model').value;
+  S.lang = document.getElementById('s-lang').value;
+  S.autoRefine = document.getElementById('s-auto').value === 'true';
+  S.fontSize = parseInt(document.getElementById('s-fontsize').value) || 8;
+  S.noteColor = document.getElementById('s-notecolor').value;
+  S.customPrompt = document.getElementById('s-prompt').value.trim();
+
+  localStorage.setItem('ls2-key', S.key);
+  localStorage.setItem('ls2-model', S.model);
+  localStorage.setItem('ls2-lang', S.lang);
+  localStorage.setItem('ls2-auto', S.autoRefine);
+  localStorage.setItem('ls2-fs', S.fontSize);
+  localStorage.setItem('ls2-nc', S.noteColor);
+  localStorage.setItem('ls2-prompt', S.customPrompt);
+
+  document.documentElement.style.setProperty('--note-color', S.noteColor);
+
+  document.getElementById('modal-settings').classList.remove('open');
+  toast('설정 저장', 'ok');
+
+  // Re-render annotations with new style
+  if (S.pdf) renderAnnotations(S.page);
+});
+
+document.getElementById('modal-settings').addEventListener('click', e => {
+  if (e.target.id === 'modal-settings') e.target.classList.remove('open');
+});
+
+// Resize
+window.addEventListener('resize', () => { if (S.pdf) render(S.page); });
+
+// PWA registration
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
